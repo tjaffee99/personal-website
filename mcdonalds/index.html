@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>McDonald's Atlas</title>
+    <meta name="description" content="Every McDonald's in the world on one zoomable map.">
+    <meta name="theme-color" content="#f2efe8">
+    <link rel="canonical" href="https://projects.theojaffee.net/mcdonalds/">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://projects.theojaffee.net/mcdonalds/">
+    <meta property="og:title" content="McDonald's Atlas">
+    <meta property="og:description" content="Every McDonald's in the world on one zoomable map.">
+    <meta name="twitter:card" content="summary">
+    <link rel="icon" href="https://theojaffee.net/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css">
+    <style>
+        /* A full-bleed globe with one floating paper panel: totals, search, and the country table. */
+        :root {
+            --paper: #f2efe8;
+            --ink: #18211d;
+            --muted: color-mix(in srgb, var(--ink) 62%, var(--paper));
+            --line: color-mix(in srgb, var(--ink) 12%, var(--paper));
+            --wash: color-mix(in srgb, var(--ink) 5%, var(--paper));
+            --accent: #b75036;
+            --dot: #d22b1f;
+            --serif: "Iowan Old Style", Baskerville, "Times New Roman", Times, serif;
+            --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+            --gap: 1rem;
+        }
+
+        html, body { height: 100%; }
+        html { color-scheme: light; background: var(--paper); }
+
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: var(--paper);
+            color: var(--ink);
+            font-family: var(--serif);
+            text-rendering: optimizeLegibility;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        #map { position: absolute; inset: 0; background: color-mix(in srgb, var(--ink) 8%, var(--paper)); }
+
+        .panel {
+            position: absolute;
+            top: calc(var(--gap) + env(safe-area-inset-top, 0px));
+            left: calc(var(--gap) + env(safe-area-inset-left, 0px));
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            box-sizing: border-box;
+            width: 23rem;
+            max-height: calc(100% - 2 * var(--gap) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+            padding: 1.35rem 1.35rem 1rem;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            background: color-mix(in srgb, var(--paper) 94%, transparent);
+            backdrop-filter: blur(6px);
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            box-shadow: 0 6px 24px -12px color-mix(in srgb, var(--ink) 35%, transparent);
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 2rem;
+            font-weight: 400;
+            line-height: 1.04;
+            letter-spacing: -0.035em;
+            text-wrap: balance;
+        }
+
+        .dek { margin: 0.5rem 0 0; font-size: 1.02rem; line-height: 1.4; color: var(--muted); }
+        .dek b { font-weight: 400; color: var(--ink); font-variant-numeric: tabular-nums; }
+
+        .in-view {
+            display: flex;
+            align-items: baseline;
+            gap: 0.55rem;
+            padding-block: 0.7rem;
+            border-block: 1px solid var(--line);
+        }
+
+        .in-view output {
+            font: 1.75rem/1 var(--mono);
+            letter-spacing: -0.04em;
+            color: var(--accent);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .in-view span { font-size: 0.98rem; color: var(--muted); }
+
+        .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem; }
+
+        input, button { font: inherit; color: inherit; }
+
+        input[type="search"] {
+            box-sizing: border-box;
+            width: 100%;
+            min-width: 0;
+            padding: 0.5rem 0.65rem;
+            font-size: 1rem;
+            background: var(--paper);
+            border: 1px solid color-mix(in srgb, var(--ink) 22%, var(--paper));
+            border-radius: 4px;
+        }
+
+        input[type="search"]::placeholder { color: var(--muted); }
+
+        .button {
+            padding: 0.5rem 0.75rem;
+            font-size: 0.95rem;
+            white-space: nowrap;
+            cursor: pointer;
+            background: var(--ink);
+            color: var(--paper);
+            border: 1px solid var(--ink);
+            border-radius: 4px;
+            transition: background 0.15s, border-color 0.15s;
+        }
+
+        .button:hover { background: var(--accent); border-color: var(--accent); }
+        .button:disabled { opacity: 0.6; cursor: progress; }
+
+        :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+        .results { margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 4px; }
+        .results li + li { border-top: 1px solid var(--line); }
+
+        .result {
+            display: flex;
+            justify-content: space-between;
+            gap: 0.75rem;
+            width: 100%;
+            padding: 0.45rem 0.65rem;
+            text-align: left;
+            cursor: pointer;
+            background: none;
+            border: 0;
+        }
+
+        .result:hover, .result[aria-selected="true"] { background: var(--wash); }
+        .result .where { min-width: 0; overflow-wrap: anywhere; }
+        .result .where small { color: var(--muted); font-size: 0.85em; }
+        .result .n, .country .n, .country .per {
+            font: 0.82rem/1.6 var(--mono);
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        .status { margin: -0.35rem 0 0; font-size: 0.95rem; line-height: 1.4; color: var(--ink); }
+        .status:empty { display: none; }
+
+        details > summary {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 0.5rem;
+            cursor: pointer;
+            list-style: none;
+            font: 0.75rem/1.4 var(--mono);
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--muted);
+        }
+
+        details > summary::-webkit-details-marker { display: none; }
+        details > summary::after { content: "+"; font-size: 0.95rem; }
+        details[open] > summary::after { content: "–"; }
+
+        .sort { display: flex; gap: 0.35rem; margin: 0.65rem 0 0.35rem; }
+
+        .sort button {
+            padding: 0.2rem 0.55rem;
+            font-size: 0.85rem;
+            cursor: pointer;
+            background: none;
+            border: 1px solid var(--line);
+            border-radius: 999px;
+        }
+
+        .sort button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+        .countries { margin: 0; padding: 0; list-style: none; }
+
+        .country {
+            display: grid;
+            grid-template-columns: 1.9rem minmax(0, 1fr) auto 5.6rem;
+            align-items: baseline;
+            gap: 0.5rem;
+            width: 100%;
+            padding: 0.32rem 0.1rem;
+            text-align: left;
+            cursor: pointer;
+            background: none;
+            border: 0;
+            border-bottom: 1px solid var(--line);
+        }
+
+        .country:hover .name { color: var(--accent); text-decoration: underline; text-underline-offset: 0.16em; }
+        .country .rank { font: 0.75rem/1.6 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+        .country .name { min-width: 0; font-size: 1rem; overflow-wrap: anywhere; }
+        .country .n { color: var(--ink); }
+        .country .per { text-align: right; }
+        .countries-head { border-bottom-color: color-mix(in srgb, var(--ink) 30%, var(--paper)); cursor: default; }
+        .countries-head span { font: 0.68rem/1.4 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+        .countries-head .per { text-align: right; }
+
+        .notes { margin: 0.6rem 0 0; font-size: 0.9rem; line-height: 1.45; color: var(--muted); }
+        .notes p { margin: 0 0 0.5rem; }
+        .notes a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: 0.14em; }
+
+        /* Popup */
+        .maplibregl-popup-content {
+            padding: 0.85rem 1rem 0.8rem;
+            min-width: 13rem;
+            max-width: 17rem;
+            font-family: var(--serif);
+            color: var(--ink);
+            background: var(--paper);
+            border: 1px solid var(--line);
+            border-radius: 5px;
+            box-shadow: 0 8px 26px -14px color-mix(in srgb, var(--ink) 45%, transparent);
+        }
+
+        .maplibregl-popup-close-button { font-size: 1.15rem; padding: 0.15rem 0.45rem; color: var(--muted); }
+        .maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--paper); }
+        .maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--paper); }
+        .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--paper); }
+        .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--paper); }
+
+        .pop-eyebrow { margin: 0 1.2rem 0.3rem 0; font: 0.68rem/1.4 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+        .pop-title { margin: 0; font-size: 1.15rem; line-height: 1.2; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+        .pop-line { margin: 0.25rem 0 0; font-size: 0.95rem; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
+        .pop-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.55rem; }
+        .pop-chips span { padding: 0.08rem 0.45rem; font: 0.72rem/1.5 var(--mono); border: 1px solid var(--line); border-radius: 999px; }
+        .pop-coords { margin: 0.55rem 0 0; font: 0.72rem/1.4 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+        .pop-links { display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; margin-top: 0.45rem; font-size: 0.92rem; }
+        .pop-links a { color: var(--ink); text-decoration-color: var(--accent); text-underline-offset: 0.16em; }
+        .pop-links a:hover { color: var(--accent); }
+
+        .maplibregl-ctrl-attrib { font-family: var(--serif); }
+        .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+        @media (max-width: 640px) {
+            :root { --gap: 0.6rem; }
+
+            .panel {
+                top: auto;
+                right: calc(var(--gap) + env(safe-area-inset-right, 0px));
+                bottom: calc(var(--gap) + 1.4rem + env(safe-area-inset-bottom, 0px));
+                width: auto;
+                max-height: 52%;
+                gap: 0.75rem;
+                padding: 1rem;
+            }
+
+            h1 { font-size: 1.55rem; }
+            .dek { font-size: 0.95rem; }
+            .in-view { padding-block: 0.5rem; }
+            .in-view output { font-size: 1.4rem; }
+            .country { grid-template-columns: 1.7rem minmax(0, 1fr) auto 5rem; }
+        }
+
+        @media (prefers-reduced-motion: reduce) { .button { transition: none; } }
+    </style>
+</head>
+<body>
+    <div id="map" role="region" aria-label="Map of every McDonald's in the world"></div>
+
+    <aside class="panel" id="panel">
+        <header>
+            <h1>McDonald's Atlas</h1>
+            <p class="dek">Every McDonald's in the world: <b id="total">about 38,000</b> restaurants in
+                <b id="country-count">115</b> countries and territories.</p>
+        </header>
+
+        <div class="in-view">
+            <output id="in-view" for="map">…</output>
+            <span>in view</span>
+        </div>
+
+        <div>
+            <div class="tools">
+                <label for="search" class="visually-hidden">Find a city or country</label>
+                <input id="search" type="search" placeholder="Find a city or country" autocomplete="off"
+                       role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list">
+                <button id="nearest" class="button" type="button">Nearest to me</button>
+            </div>
+            <ul id="results" class="results" role="listbox" aria-label="Places" hidden></ul>
+        </div>
+
+        <p id="status" class="status" role="status"></p>
+
+        <details id="countries-box">
+            <summary>Countries and territories</summary>
+            <div class="sort" role="group" aria-label="Sort countries">
+                <button type="button" id="sort-count" aria-pressed="true">Most restaurants</button>
+                <button type="button" id="sort-people" aria-pressed="false">Fewest people per restaurant</button>
+            </div>
+            <div class="country countries-head" aria-hidden="true">
+                <span></span><span>Country</span><span>Count</span><span class="per">1 per</span>
+            </div>
+            <ol id="countries" class="countries"></ol>
+        </details>
+
+        <details id="about">
+            <summary>About the data</summary>
+            <div class="notes">
+                <p>Restaurants come from McDonald's own store locators, as collected by
+                    <a href="https://alltheplaces.xyz/" target="_blank" rel="noopener">All the Places</a>
+                    (<span id="atp-run">recent run</span>). Where a country has no locator, or the locator lists
+                    fewer restaurants than <a href="https://www.openstreetmap.org/" target="_blank" rel="noopener">OpenStreetMap</a>,
+                    OpenStreetMap fills the gaps: <span id="osm-share">some</span> restaurants come from it.</p>
+                <p>OpenStreetMap has only about 2,200 of the 7,000 or so McDonald's in mainland China, so China is
+                    undercounted, as are India, Indonesia and South Africa to a lesser degree. McDonald's no longer
+                    operates in Russia, Belarus or Kazakhstan, so restaurants still mapped there are left out. McCafé
+                    counters and dessert kiosks inside a restaurant count as part of that restaurant.</p>
+                <p>“1 per” is the number of people per restaurant: each country's population (Natural Earth, around
+                    2019) divided by its restaurants.
+                    Built <span id="built">recently</span>.</p>
+            </div>
+        </details>
+    </aside>
+
+    <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+    <script>
+        const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
+        const DATA_URL = 'data.json';
+        const COLORS = { paper: '#f2efe8', ink: '#18211d', dot: '#d22b1f' };
+        const number = new Intl.NumberFormat('en-US');
+
+        const $ = (id) => document.getElementById(id);
+        const narrow = window.matchMedia('(max-width: 640px)');
+
+        function el(tag, className, text) {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text != null && text !== '') node.textContent = text;
+            return node;
+        }
+
+        function setStatus(text) { $('status').textContent = text; }
+
+        // ------------------------------------------------------------ data
+
+        let rows = [], fields = {}, countryCodes = [], countries = {};
+        let lons, lats, countryOf;
+
+        function loadData(data) {
+            rows = data.rows;
+            countryCodes = data.country_index;
+            countries = data.countries;
+            data.fields.forEach((name, i) => { fields[name] = i; });
+            lons = Float64Array.from(rows, (r) => r[fields.lon]);
+            lats = Float64Array.from(rows, (r) => r[fields.lat]);
+            countryOf = Uint16Array.from(rows, (r) => r[fields.country]);
+
+            $('total').textContent = number.format(rows.length);
+            $('country-count').textContent = countryCodes.length;
+            $('atp-run').textContent = 'run of ' + formatDate(data.sources.atp_run.slice(0, 10));
+            $('osm-share').textContent = number.format(data.sources.from_osm) + ' of the ' + number.format(rows.length);
+            $('built').textContent = formatDate(data.built);
+        }
+
+        function formatDate(iso) {
+            const date = new Date(iso + 'T12:00:00Z');
+            return isNaN(date) ? iso : date.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
+        }
+
+        function geojson() {
+            const features = new Array(rows.length);
+            for (let i = 0; i < rows.length; i++) {
+                features[i] = { type: 'Feature', id: i, properties: {}, geometry: { type: 'Point', coordinates: [lons[i], lats[i]] } };
+            }
+            return { type: 'FeatureCollection', features };
+        }
+
+        // Bounding box of some restaurants, trimming outliers (Hawaii, overseas territories) from big sets.
+        function boundsOf(indexes) {
+            const xs = indexes.map((i) => lons[i]).sort((a, b) => a - b);
+            const ys = indexes.map((i) => lats[i]).sort((a, b) => a - b);
+            const trim = indexes.length >= 40 ? Math.floor(indexes.length * 0.015) : 0;
+            const last = indexes.length - 1 - trim;
+            return [[xs[trim], ys[trim]], [xs[last], ys[last]]];
+        }
+
+        // ------------------------------------------------------------ places: countries and cities
+
+        let places = [];
+        const byCountry = new Map();
+
+        function normalize(text) {
+            return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+        }
+
+        function displayCase(text) {
+            // Some locators shout ("SAO PAULO"); others don't.
+            if (text !== text.toUpperCase() || !/[A-Z]/.test(text)) return text;
+            return text.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, start, letter) => start + letter.toUpperCase());
+        }
+
+        function buildPlaces() {
+            const cities = new Map();
+            for (let i = 0; i < rows.length; i++) {
+                const cc = countryCodes[countryOf[i]];
+                if (!byCountry.has(cc)) byCountry.set(cc, []);
+                byCountry.get(cc).push(i);
+
+                const city = rows[i][fields.city];
+                if (!city) continue;
+                const key = cc + '|' + normalize(city);
+                let entry = cities.get(key);
+                if (!entry) cities.set(key, entry = { spellings: new Map(), indexes: [], cc });
+                entry.indexes.push(i);
+                entry.spellings.set(city, (entry.spellings.get(city) ?? 0) + 1);
+            }
+
+            places = [];
+            for (const [cc, indexes] of byCountry) {
+                const name = countries[cc]?.name ?? cc;
+                places.push({ kind: 'country', name, key: normalize(name), cc, indexes });
+            }
+            for (const entry of cities.values()) {
+                const spelling = [...entry.spellings].sort((a, b) => b[1] - a[1])[0][0];
+                const name = displayCase(spelling);
+                places.push({ kind: 'city', name, key: normalize(name), cc: entry.cc, indexes: entry.indexes });
+            }
+        }
+
+        function searchPlaces(query) {
+            const q = normalize(query);
+            if (!q) return [];
+            const scored = [];
+            for (const place of places) {
+                let score;
+                if (place.key === q) score = 0;
+                else if (place.key.startsWith(q)) score = 1;
+                else if (place.key.includes(' ' + q)) score = 2;
+                else continue;
+                scored.push([score, place]);
+            }
+            scored.sort((a, b) => a[0] - b[0] || (b[1].kind === 'country') - (a[1].kind === 'country') || b[1].indexes.length - a[1].indexes.length);
+            return scored.slice(0, 8).map(([, place]) => place);
+        }
+
+        // ------------------------------------------------------------ map
+
+        function tint(style) {
+            const paint = (id, property, value) => {
+                const layer = style.layers.find((l) => l.id === id);
+                if (layer) (layer.paint ??= {})[property] = value;
+            };
+            paint('background', 'background-color', COLORS.paper);
+            paint('water', 'fill-color', '#cfd6d3');
+            paint('park', 'fill-color', '#e6e6db');
+            paint('landuse_residential', 'fill-color', '#ebe7de');
+            paint('landcover_wood', 'fill-color', '#e3e3d7');
+            paint('building', 'fill-color', '#e8e3d9');
+            paint('building', 'fill-outline-color', '#dcd6ca');
+            paint('road_area_pier', 'fill-color', COLORS.paper);
+            paint('road_pier', 'line-color', COLORS.paper);
+            for (const id of ['boundary_2', 'boundary_3', 'boundary_disputed']) paint(id, 'line-color', '#b4aea1');
+            for (const layer of style.layers) {
+                if (layer.type !== 'symbol' || !layer.paint) continue;
+                if (layer.paint['text-halo-color']) layer.paint['text-halo-color'] = 'rgba(242, 239, 232, 0.8)';
+                if (/^label_(country|state)/.test(layer.id)) layer.paint['text-color'] = '#59605b';
+                else if (/^label_/.test(layer.id)) layer.paint['text-color'] = '#2c3430';
+            }
+            return style;
+        }
+
+        let map, popup, userMarker;
+        const WORLD = [[-130, -42], [150, 64]];  // where the restaurants are, Alaska to New Zealand
+        const ATLANTIC = [[-115, 12], [35, 60]];  // a phone can't fit the world, so start on North America and Europe
+
+        function startMap(style) {
+            const sharedView = /^#[\d.]+\/[-\d.]+\/[-\d.]+/.test(location.hash);
+            map = new maplibregl.Map({
+                container: 'map',
+                style: tint(style),
+                bounds: sharedView ? undefined : narrow.matches ? ATLANTIC : WORLD,
+                fitBoundsOptions: { padding: padding() },
+                minZoom: 0,
+                maxZoom: 18,
+                hash: true,
+                dragRotate: false,
+                pitchWithRotate: false,
+                attributionControl: { compact: true, customAttribution: 'Restaurants: <a href="https://alltheplaces.xyz/" target="_blank" rel="noopener">All the Places</a>, OpenStreetMap, Natural Earth' },
+            });
+            map.touchZoomRotate.disableRotation();
+            map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+            popup = new maplibregl.Popup({ maxWidth: '18rem', offset: 8, focusAfterOpen: false });
+            return new Promise((resolve) => map.on('load', resolve));
+        }
+
+        function addRestaurants() {
+            map.addSource('restaurants', { type: 'geojson', data: geojson(), buffer: 16, maxzoom: 14 });
+            map.addSource('selected', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+            const beforeId = map.getLayer('label_other') ? 'label_other' : undefined;
+
+            map.addLayer({
+                id: 'restaurants',
+                type: 'circle',
+                source: 'restaurants',
+                paint: {
+                    'circle-color': COLORS.dot,
+                    'circle-radius': ['interpolate', ['linear'], ['zoom'], 0, 0.8, 2, 1.1, 4, 1.7, 6, 2.4, 10, 4, 14, 6.5, 18, 9],
+                    'circle-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.5, 4, 0.7, 9, 0.95],
+                    'circle-stroke-color': COLORS.paper,
+                    'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 8, 0, 11, 1.2],
+                    'circle-pitch-alignment': 'map',
+                },
+            }, beforeId);
+
+            map.addLayer({
+                id: 'selected',
+                type: 'circle',
+                source: 'selected',
+                paint: {
+                    'circle-color': 'rgba(0, 0, 0, 0)',
+                    'circle-radius': ['interpolate', ['linear'], ['zoom'], 0, 5, 10, 8, 18, 13],
+                    'circle-stroke-color': COLORS.ink,
+                    'circle-stroke-width': 2,
+                },
+            });
+
+            map.on('click', onClick);
+            map.on('mousemove', (e) => {
+                map.getCanvas().style.cursor = nearby(e.point, 6).length ? 'pointer' : '';
+            });
+            map.on('move', scheduleCount);
+            popup.on('close', () => map.getSource('selected').setData({ type: 'FeatureCollection', features: [] }));
+            countInView();
+        }
+
+        function nearby(point, radius) {
+            return map.queryRenderedFeatures(
+                [[point.x - radius, point.y - radius], [point.x + radius, point.y + radius]],
+                { layers: ['restaurants'] },
+            );
+        }
+
+        function onClick(e) {
+            const hits = nearby(e.point, 8);
+            if (!hits.length) return;
+            // Zoomed far out, a click lands on many restaurants at once: zoom toward them instead.
+            if (map.getZoom() < 5 && hits.length > 3) {
+                map.easeTo({ center: e.lngLat, zoom: map.getZoom() + 3 });
+                return;
+            }
+            let best = hits[0], bestDistance = Infinity;
+            for (const hit of hits) {
+                const p = map.project(hit.geometry.coordinates);
+                const d = (p.x - e.point.x) ** 2 + (p.y - e.point.y) ** 2;
+                if (d < bestDistance) { best = hit; bestDistance = d; }
+            }
+            showRestaurant(best.id);
+        }
+
+        // ------------------------------------------------------------ popup
+
+        function showRestaurant(i) {
+            const r = rows[i];
+            const cc = countryCodes[countryOf[i]];
+            const countryName = countries[cc]?.name ?? cc;
+            const city = displayCase(r[fields.city] || '');
+            const branch = r[fields.branch];
+            const address = r[fields.address];
+            const localName = r[fields.name];
+
+            // Lists differ in what they name: a branch ("Times Square"), a local name ("石垣島店"), or only an address.
+            const title = branch || localName || address || city || "McDonald's";
+            const box = el('div');
+            box.append(el('p', 'pop-eyebrow', "McDonald's · " + countryName));
+            box.append(el('h2', 'pop-title', title));
+            for (const line of new Set([localName, address, city])) {
+                if (line && line !== title) box.append(el('p', 'pop-line', line));
+            }
+            if (!address && !city) box.append(el('p', 'pop-line', 'No street address on record.'));
+
+            const chips = el('div', 'pop-chips');
+            if (r[fields.drive_through] === 1) chips.append(el('span', '', 'Drive-thru'));
+            if (r[fields.open_24h] === 1) chips.append(el('span', '', 'Open 24 hours'));
+            if (chips.childElementCount) box.append(chips);
+
+            const lat = lats[i], lon = lons[i];
+            box.append(el('p', 'pop-coords', `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lon).toFixed(4)}° ${lon >= 0 ? 'E' : 'W'}`));
+
+            const links = el('div', 'pop-links');
+            links.append(link('Directions', `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}`));
+            const osm = r[fields.osm];
+            if (osm) {
+                const kind = { n: 'node', w: 'way', r: 'relation' }[osm[0]];
+                links.append(link('OpenStreetMap', `https://www.openstreetmap.org/${kind}/${osm.slice(1)}`));
+            }
+            box.append(links);
+
+            map.getSource('selected').setData({ type: 'Point', coordinates: [lon, lat] });
+            popup.setLngLat([lon, lat]).setDOMContent(box).addTo(map);
+        }
+
+        function link(text, href) {
+            const a = el('a', '', text);
+            a.href = href;
+            a.target = '_blank';
+            a.rel = 'noopener';
+            return a;
+        }
+
+        // ------------------------------------------------------------ restaurants in view
+
+        let countQueued = false;
+        function scheduleCount() {
+            if (countQueued) return;
+            countQueued = true;
+            requestAnimationFrame(() => { countQueued = false; countInView(); });
+        }
+
+        function countInView() {
+            const b = map.getBounds();
+            let west = b.getWest(), east = b.getEast();
+            const south = b.getSouth(), north = b.getNorth();
+            const wholeWorld = east - west >= 360;
+            let n = 0;
+            for (let i = 0; i < lats.length; i++) {
+                const lat = lats[i];
+                if (lat < south || lat > north) continue;
+                if (wholeWorld) { n++; continue; }
+                const lon = ((lons[i] - west) % 360 + 360) % 360 + west;  // unwrap across the antimeridian
+                if (lon <= east) n++;
+            }
+            $('in-view').textContent = number.format(n);
+        }
+
+        // ------------------------------------------------------------ fitting the view around the panel
+
+        function padding() {
+            const panel = $('panel').getBoundingClientRect();
+            const base = 40;
+            if (narrow.matches) return { top: base, left: 24, right: 24, bottom: window.innerHeight - panel.top + 16 };
+            return { top: base, bottom: base, right: 64, left: panel.right + base };
+        }
+
+        function fitIndexes(indexes, maxZoom = 13) {
+            popup.remove();
+            if (indexes.length === 1) {
+                map.flyTo({ center: [lons[indexes[0]], lats[indexes[0]]], zoom: 15, padding: padding() });
+                return;
+            }
+            map.fitBounds(boundsOf(indexes), { padding: padding(), maxZoom, duration: 1600 });
+        }
+
+        // ------------------------------------------------------------ country table
+
+        let sortBy = 'count';
+
+        function peopleEach(cc) {
+            const population = countries[cc]?.population;
+            return population ? population / byCountry.get(cc).length : null;
+        }
+
+        function renderCountries() {
+            const list = [...byCountry.keys()];
+            if (sortBy === 'count') list.sort((a, b) => byCountry.get(b).length - byCountry.get(a).length);
+            else list.sort((a, b) => (peopleEach(a) ?? Infinity) - (peopleEach(b) ?? Infinity));
+
+            $('countries').replaceChildren(...list.map((cc, index) => {
+                const people = peopleEach(cc);
+                const button = el('button', 'country');
+                button.type = 'button';
+                button.append(
+                    el('span', 'rank', String(index + 1)),
+                    el('span', 'name', countries[cc]?.name ?? cc),
+                    el('span', 'n', number.format(byCountry.get(cc).length)),
+                    el('span', 'per', people ? number.format(Math.round(people / 100) * 100) : '–'),
+                );
+                button.addEventListener('click', () => {
+                    fitIndexes(byCountry.get(cc), 9);
+                    if (narrow.matches) $('countries-box').open = false;
+                });
+                const li = el('li');
+                li.append(button);
+                return li;
+            }));
+        }
+
+        for (const [id, key] of [['sort-count', 'count'], ['sort-people', 'people']]) {
+            $(id).addEventListener('click', () => {
+                sortBy = key;
+                $('sort-count').setAttribute('aria-pressed', String(key === 'count'));
+                $('sort-people').setAttribute('aria-pressed', String(key === 'people'));
+                renderCountries();
+            });
+        }
+
+        // ------------------------------------------------------------ search
+
+        // Local matches (countries, and cities the restaurant lists name) come first. Many lists have no
+        // city (Japan, China, Taiwan), so places from the Photon geocoder fill in after them.
+        const GEOCODER = 'https://photon.komoot.io/api/';
+        const GEOCODER_ZOOM = { country: 4.5, state: 6.5, county: 9, city: 10.5, district: 12.5, locality: 13 };
+
+        let matches = [], active = -1, geocodeTimer = 0, geocodeSeq = 0;
+        const search = $('search'), results = $('results');
+
+        async function geocode(query, seq, local) {
+            let features = [];
+            try {
+                const response = await fetch(GEOCODER + '?' + new URLSearchParams({ q: query, limit: 8, lang: 'en' }));
+                features = (await response.json()).features ?? [];
+            } catch (error) {
+                console.warn('Geocoder unavailable', error);
+            }
+            if (seq !== geocodeSeq) return;
+
+            const seen = new Set(local.map((place) => place.key + '|' + place.cc));
+            const found = [];
+            for (const feature of features) {
+                const p = feature.properties;
+                if (!['place', 'boundary'].includes(p.osm_key) || !p.name) continue;
+                const key = normalize(p.name), cc = (p.countrycode ?? '').toUpperCase();
+                if (seen.has(key + '|' + cc)) continue;
+                seen.add(key + '|' + cc);
+                found.push({
+                    kind: 'geo', name: p.name, key, cc,
+                    detail: [p.state !== p.name && p.state, p.country !== p.name && p.country].filter(Boolean).join(', '),
+                    center: feature.geometry.coordinates,
+                    zoom: GEOCODER_ZOOM[p.type] ?? 12,
+                });
+            }
+            matches = [...local, ...found].slice(0, 8);
+            if (active < 0 && matches.length) active = 0;
+            renderResults();
+            if (!matches.length) setStatus(`Couldn’t find a place called “${query}”.`);
+        }
+
+        function renderResults() {
+            results.hidden = !matches.length;
+            search.setAttribute('aria-expanded', String(matches.length > 0));
+            results.replaceChildren(...matches.map((place, index) => {
+                const button = el('button', 'result');
+                button.type = 'button';
+                button.id = 'result-' + index;
+                button.setAttribute('role', 'option');
+                button.setAttribute('aria-selected', String(index === active));
+                const where = el('span', 'where', place.name);
+                if (place.kind === 'city') where.append(el('small', '', ', ' + (countries[place.cc]?.name ?? place.cc)));
+                if (place.kind === 'geo' && place.detail) where.append(el('small', '', ', ' + place.detail));
+                button.append(where);
+                if (place.indexes) button.append(el('span', 'n', number.format(place.indexes.length)));
+                button.addEventListener('click', () => choose(place));
+                const li = el('li');
+                li.append(button);
+                return li;
+            }));
+            if (active >= 0) search.setAttribute('aria-activedescendant', 'result-' + active);
+            else search.removeAttribute('aria-activedescendant');
+        }
+
+        function choose(place) {
+            search.value = place.name;
+            matches = [];
+            active = -1;
+            renderResults();
+            setStatus('');
+            geocodeSeq++;
+            if (place.kind === 'geo') {
+                popup.remove();
+                map.flyTo({ center: place.center, zoom: place.zoom, padding: padding(), duration: 1600 });
+            } else {
+                fitIndexes(place.indexes, place.kind === 'country' ? 9 : 13);
+            }
+            search.blur();
+        }
+
+        search.addEventListener('input', () => {
+            const query = search.value.trim();
+            const local = searchPlaces(query);
+            matches = local;
+            active = matches.length ? 0 : -1;
+            renderResults();
+            setStatus('');
+            clearTimeout(geocodeTimer);
+            const seq = ++geocodeSeq;
+            if (query.length >= 3) geocodeTimer = setTimeout(() => geocode(query, seq, local), 300);
+        });
+
+        search.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                if (!matches.length) return;
+                e.preventDefault();
+                active = (active + (e.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length;
+                renderResults();
+            } else if (e.key === 'Enter' && matches[active]) {
+                e.preventDefault();
+                choose(matches[active]);
+            } else if (e.key === 'Escape') {
+                geocodeSeq++;
+                matches = [];
+                renderResults();
+            }
+        });
+
+        // ------------------------------------------------------------ nearest to me
+
+        function haversine(lat1, lon1, lat2, lon2) {
+            const rad = Math.PI / 180;
+            const a = Math.sin((lat2 - lat1) * rad / 2) ** 2
+                + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin((lon2 - lon1) * rad / 2) ** 2;
+            return 12742 * Math.asin(Math.sqrt(a));
+        }
+
+        function distanceText(km) {
+            const miles = km * 0.621371;
+            if (km < 1) return `${Math.round(km * 1000)} m (${Math.round(miles * 5280)} ft)`;
+            const digits = km < 10 ? 1 : 0;
+            return `${number.format(+km.toFixed(digits))} km (${number.format(+miles.toFixed(digits))} mi)`;
+        }
+
+        $('nearest').addEventListener('click', () => {
+            if (!navigator.geolocation) { setStatus('This browser can’t share your location.'); return; }
+            const button = $('nearest');
+            button.disabled = true;
+            setStatus('Finding you…');
+            navigator.geolocation.getCurrentPosition((position) => {
+                button.disabled = false;
+                const { latitude, longitude } = position.coords;
+                let best = -1, bestKm = Infinity;
+                for (let i = 0; i < lats.length; i++) {
+                    const km = haversine(latitude, longitude, lats[i], lons[i]);
+                    if (km < bestKm) { best = i; bestKm = km; }
+                }
+                if (best < 0) return;
+                setStatus(`The nearest McDonald's is ${distanceText(bestKm)} away.`);
+
+                userMarker?.remove();
+                const dot = el('div');
+                dot.style.cssText = `width:12px;height:12px;border-radius:50%;background:${COLORS.ink};border:2px solid ${COLORS.paper};box-shadow:0 0 0 1px ${COLORS.ink}`;
+                dot.setAttribute('aria-label', 'You are here');
+                userMarker = new maplibregl.Marker({ element: dot }).setLngLat([longitude, latitude]).addTo(map);
+
+                const bounds = new maplibregl.LngLatBounds([longitude, latitude], [longitude, latitude]).extend([lons[best], lats[best]]);
+                map.fitBounds(bounds, { padding: padding(), maxZoom: 15, duration: 1600 });
+                showRestaurant(best);
+            }, (error) => {
+                button.disabled = false;
+                setStatus(error.code === error.PERMISSION_DENIED
+                    ? 'Location access is blocked. Allow it for this site in your browser, then try again.'
+                    : 'Couldn’t get your location. Try again in a moment.');
+            }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+        });
+
+        // ------------------------------------------------------------ start
+
+        $('countries-box').open = !narrow.matches;
+
+        Promise.all([
+            fetch(STYLE_URL).then((r) => { if (!r.ok) throw new Error('map style ' + r.status); return r.json(); }),
+            fetch(DATA_URL).then((r) => { if (!r.ok) throw new Error('data ' + r.status); return r.json(); }),
+        ]).then(([style, data]) => {
+            loadData(data);
+            buildPlaces();
+            renderCountries();
+            return startMap(style);
+        }).then(addRestaurants).catch((error) => {
+            console.error(error);
+            $('in-view').textContent = '–';
+            setStatus('The map couldn’t load. Check your connection and reload the page.');
+        });
+    </script>
+</body>
+</html>

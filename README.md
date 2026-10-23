@@ -58,3 +58,16 @@ node scripts/capture-previews.mjs --all        # retake every thumbnail
 
 The older pages from my previous personal site (`books.html`, `links.html`, `travel.html`, `sfmap.html`)
 are still in this repo.
+
+## McDonald's Atlas (`mcdonalds/`)
+
+A zoomable map of every McDonald's in the world, served at `/mcdonalds/`. `index.html` draws
+`data.json` with MapLibre on OpenFreeMap tiles. `build.py` regenerates `data.json`. It merges McDonald's own store locators, scraped by
+[All the Places](https://alltheplaces.xyz/), with OpenStreetMap (via QLever) for the countries the locators
+miss, and uses Natural Earth to place each restaurant in a country:
+
+```sh
+pip install shapely
+python3 mcdonalds/build.py             # prints a per-country table of where each count came from
+python3 mcdonalds/build.py --refresh   # re-download instead of using mcdonalds/.cache
+```
