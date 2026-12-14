@@ -10,16 +10,44 @@
   ],
   "projects": [
     {
+      "url": "https://peoples.theojaffee.net/",
+      "name": "World Ancestry Dots",
+      "description": "Explore patterns of ancestry around the world using census data, surveys and estimates. Zoom in to see one dot per 100 people.",
+      "launched": "2026-12-01",
+      "image": "previews/peoples.jpg"
+    },
+    {
+      "url": "https://nyc.theojaffee.net/",
+      "name": "New York City Through Time",
+      "description": "Watch New York grow from 1609 to today as buildings rise, bridges open and the shoreline changes.",
+      "launched": "2026-11-10",
+      "image": "previews/nyc.jpg"
+    },
+    {
+      "url": "https://bay.theojaffee.net/",
+      "name": "Bay Area Through Time",
+      "description": "Follow the San Francisco Bay Area from 1769 to today in 3D, from tidal marshes and orchards to city blocks and freeways.",
+      "launched": "2026-11-07",
+      "image": "previews/bay.jpg"
+    },
+    {
+      "url": "https://tjaffee99.github.io/migration/",
+      "name": "Atlas of Arrivals",
+      "description": "Trace migration to what is now the United States year by year, from 1607 to 2026.",
+      "launched": "2026-10-18",
+      "image": "previews/arrivals.jpg"
+    },
+    {
       "url": "https://flights.theojaffee.net/",
       "name": "Flight Atlas",
-      "description": "Every passenger air route in the world, drawn by how many people fly it in a year.",
+      "description": "Explore airline networks and compare routes by annual passenger traffic, using reported counts and estimates.",
       "launched": "2026-10-12",
       "image": "previews/flights.jpg"
     },
     {
       "url": "https://weather.theojaffee.net/",
       "name": "Weather Atlas",
-      "description": "Live global weather and a historical climate finder: discover where and when the weather matches what you like.",
+      "description": "Explore live weather worldwide or find places and seasons that match your ideal climate.",
       "launched": "2026-10-11",
       "image": "previews/weather.jpg"
     },
@@ -41,14 +69,14 @@
     {
       "url": "https://trains.theojaffee.net/",
       "name": "Rail Atlas",
-      "description": "Every passenger rail line in the world, from high-speed rail to metro and trams.",
+      "description": "Trace passenger rail lines worldwide, from high-speed trains to neighborhood trams, using OpenStreetMap data.",
       "launched": "2026-09-28",
       "image": "previews/trains.jpg"
     },
     {
       "url": "https://capital.theojaffee.net/",
       "name": "Global Capital Atlas",
-      "description": "Headquarters of every public and private company valued above $10 billion.",
+      "description": "A map of headquarters for public and private companies valued above $10 billion.",
       "launched": "2026-08-26",
       "image": "previews/capital.jpg"
     },
